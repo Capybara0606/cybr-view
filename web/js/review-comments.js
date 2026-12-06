@@ -1,3 +1,4 @@
+import { parseReviewTime } from './drive-review.js?v=20261206-drive-route1';
 import { formatCode } from './time.js?v=20261027-release1';
 
 export function createReviewComments({ store, player }) {
@@ -6,6 +7,16 @@ export function createReviewComments({ store, player }) {
   const composer = document.getElementById('composer-text');
   const code = document.getElementById('composer-code');
   const send = document.getElementById('btn-send');
+  const driveBtn = document.getElementById('btn-drive-preview');
+  const externalTime = document.getElementById('external-review-time');
+  const externalClock = document.getElementById('external-review-clock');
+  let external = false;
+  function toggleExternal(enabled) {
+    external = enabled;
+    if (externalTime) externalTime.hidden = !enabled || Boolean(editingId);
+    if (!enabled && externalClock) externalClock.value = '';
+    updateCode();
+  }
   const count = document.getElementById('comments-count');
   const counter = document.getElementById('comments-counter');
   const button = (text, action, className = 'btn btn-ghost') => {
@@ -28,10 +39,17 @@ export function createReviewComments({ store, player }) {
   const open = button('Pendientes', () => { filter = 'open'; render(); });
   filters.append(all, open);
 
-  function updateCode() { code.textContent = `${editingId ? 'Editar comentario en' : 'Comentario en'} ${formatCode(capturedTime ?? player.getTime())}`; }
+  function updateCode() {
+    if (external && !editingId) {
+      const time = parseReviewTime(externalClock?.value);
+      code.textContent = time === null ? 'Indica el tiempo que ves en Drive' : 'Comentario en ' + formatCode(time);
+      return;
+    }
+    code.textContent = (editingId ? 'Editar comentario en ' : 'Comentario en ') + formatCode(capturedTime ?? player.getTime());
+  }
   function capture() {
     player.pause();
-    if (capturedTime === null || (!editingId && !composer.value.trim())) capturedTime = player.getTime();
+    if ((!external || editingId) && (capturedTime === null || (!editingId && !composer.value.trim()))) capturedTime = player.getTime();
     updateCode();
   }
   function focusComposer() {
@@ -46,6 +64,7 @@ export function createReviewComments({ store, player }) {
   function finishEdit() {
     if (pending) return;
     editingId = null; cancel.hidden = true;
+    if (externalTime) externalTime.hidden = !external;
     composer.value = draft?.body || ''; capturedTime = draft?.time ?? null; draft = null;
     composer.placeholder = '¿Qué cambiarías en este momento?'; send.textContent = 'Enviar comentario'; updateCode();
   }
@@ -53,6 +72,7 @@ export function createReviewComments({ store, player }) {
     if (pending) return;
     if (!editingId) draft = { body: composer.value, time: capturedTime };
     editingId = c.id; capturedTime = c.time; composer.value = c.body; cancel.hidden = false;
+    if (externalTime) externalTime.hidden = true;
     send.textContent = 'Guardar cambios'; feedback.textContent = ''; focusComposer();
   }
   async function remove(c) {
@@ -71,7 +91,12 @@ export function createReviewComments({ store, player }) {
   }
   async function submit() {
     const body = composer.value.trim(); if (!body || pending) return;
-    const time = capturedTime ?? player.getTime();
+    const time = external && !editingId ? parseReviewTime(externalClock?.value) : (capturedTime ?? player.getTime());
+    if (time === null) {
+      feedback.textContent = 'Escribe el tiempo que ves en Drive, por ejemplo 02:35.';
+      externalClock?.focus();
+      return;
+    }
     const edited = editingId;
     const id = edited || `c_${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
     const now = Date.now();
@@ -84,7 +109,7 @@ export function createReviewComments({ store, player }) {
       if (epoch !== selectionEpoch) return;
       pending = false;
       if (edited) finishEdit();
-      else { composer.value = ''; capturedTime = null; }
+      else { composer.value = ''; capturedTime = null; if (externalClock) externalClock.value = ''; }
       filter = 'all'; select(id, false); updateCode();
       feedback.textContent = edited ? 'Comentario actualizado. Se conserva su tiempo original.' : (store.isRemote ? 'Comentario guardado.' : 'Comentario añadido a esta copia de prueba.');
     } catch { if (epoch === selectionEpoch) feedback.textContent = 'No pudimos guardar el comentario. Tu texto sigue aquí para reintentar.'; }
@@ -140,6 +165,9 @@ export function createReviewComments({ store, player }) {
     if (i < 0) i = dir > 0 ? -1 : list.length;
     select(list[Math.max(0, Math.min(list.length - 1, i + dir))].id);
   }
+  driveBtn?.addEventListener('click', () => { player.pause(); toggleExternal(true); });
+  externalClock?.addEventListener('input', updateCode);
+  player.video.addEventListener('playing', () => { if (external) toggleExternal(false); });
   composer.addEventListener('focus', capture);
   composer.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); }
@@ -155,6 +183,7 @@ export function createReviewComments({ store, player }) {
       ++selectionEpoch; pending = false; send.disabled = false; cancel.disabled = false; filter = 'all';
       version = next; editingId = null; draft = null; activeId = null; capturedTime = null;
       composer.value = ''; cancel.hidden = true; feedback.textContent = ''; send.textContent = 'Enviar comentario';
+      toggleExternal(false);
       composer.placeholder = '¿Qué cambiarías en este momento?'; updateCode();
     });
   }
