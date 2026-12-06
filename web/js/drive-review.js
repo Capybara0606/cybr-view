@@ -28,3 +28,19 @@ export function parseReviewTime(value) {
   return Number(hours || 0) * 3600 + Number(minutes) * 60 + Number(seconds) + Number('0.' + (fraction || '0'));
 }
 
+
+// The documented Drive media endpoint returns byte ranges for a shared MP4.
+// Reuse the existing referrer-restricted browser key; no OAuth or server secret.
+export function driveMediaUrl(source, proxyOrigin, browserKey) {
+  if (!browserKey) return '';
+  const view = driveReviewUrl(source, proxyOrigin);
+  if (!view) return '';
+  const parsed = new URL(view);
+  // Resource-key links require a custom header that a native <video> cannot set.
+  if (parsed.searchParams.has('resourcekey')) return '';
+  const id = parsed.pathname.split('/')[3];
+  const media = new URL('https://www.googleapis.com/drive/v3/files/' + id);
+  media.searchParams.set('alt', 'media');
+  media.searchParams.set('key', browserKey);
+  return media.href;
+}
