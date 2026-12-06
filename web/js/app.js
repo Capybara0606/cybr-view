@@ -1,3 +1,4 @@
+import { driveReviewUrl } from './drive-review.js?v=20261206-drive-route1';
 /**
  * CYBR VIEW — bootstrap / enrutado (FASE 6 — acceso y seguridad).
  * Rutas (hash): #/login · #/dashboard (solo editor autenticado) · #/review/:token (cliente).
@@ -6,7 +7,7 @@
 import { initMobileProposal } from './mobile-proposal.js?v=20261027-release1';
 import { createPlayer } from './player.js?v=20261206-recovery1';
 import { createSession } from './session.js?v=20261029-versions1';
-import { createReviewComments } from './review-comments.js?v=20261029-versions1';
+import { createReviewComments } from './review-comments.js?v=20261206-drive-route1';
 import { CONFIG } from './config.js?v=20261027-release1';
 import { configured } from './firebase.js?v=20261029-versions1';
 import { signIn, signOut, onAuth } from './auth.js?v=20261029-versions1';
@@ -99,6 +100,13 @@ function applyMeta(project, version) {
   if (dlBar && dlBtn) {
     const rawUrl = version?.videoUrl || '';
     const proxyUrl = normalizeVideoUrl(rawUrl);
+    const driveBtn = $('btn-drive-preview');
+    if (driveBtn) {
+      const driveUrl = driveReviewUrl(rawUrl, new URL(VIDEO_PROXY_BASE).origin);
+      driveBtn.hidden = !driveUrl;
+      if (driveUrl) driveBtn.href = driveUrl;
+      else driveBtn.removeAttribute('href');
+    }
     if (proxyUrl) {
       const safeName = `${project?.name || 'video'}_${version?.name || ''}`.replace(/[^a-zA-Z0-9_-]/g, '_');
       const downloadUrl = new URL(proxyUrl, location.href);

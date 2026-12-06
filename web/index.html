@@ -96,6 +96,7 @@
             </div>
 
             <div class="download-bar" id="download-bar" hidden>
+              <a class="btn" id="btn-drive-preview" target="_blank" rel="noopener noreferrer" hidden>VER EN GOOGLE DRIVE</a>
               <a class="btn btn-ghost" id="btn-download" href="#" download type="button">DESCARGAR VIDEO</a>
             </div>
 
@@ -180,6 +181,9 @@
                 <span class="composer-label">ADD COMMENT</span>
                 <span class="composer-code" id="composer-code">[--:--.--]</span>
               </div>
+              <label id="external-review-time" class="composer-external-time" hidden>
+                Tiempo en Drive <input class="form-input" id="external-review-clock" type="text" placeholder="MM:SS o HH:MM:SS" autocomplete="off" />
+              </label>
               <textarea id="composer-text" class="composer-text" rows="3"
                 placeholder="Escribe un comentario..." aria-label="Nuevo comentario"></textarea>
               <div class="composer-foot">
@@ -257,6 +261,6 @@
     </div>
 
   </div>
-  <script type="module" src="js/app.js?v=20261206-recovery1"></script>
+  <script type="module" src="js/app.js?v=20261206-drive-route1"></script>
 </body>
 </html>

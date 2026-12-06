@@ -53,15 +53,16 @@ jobs:
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
-          curl --fail --silent --show-error --retry 6 --retry-delay 5 --retry-all-errors "${PAGE_URL}?release=20261206-recovery1" -o /tmp/published-index.html
+          curl --fail --silent --show-error --retry 6 --retry-delay 5 --retry-all-errors "${PAGE_URL}?release=20261206-drive-route1" -o /tmp/published-index.html
           python3 - <<'PYCODE'
           from pathlib import Path
-          assert 'js/app.js?v=20261206-recovery1' in Path('/tmp/published-index.html').read_text(), 'Published HTML does not match this release'
+          assert 'js/app.js?v=20261206-drive-route1' in Path('/tmp/published-index.html').read_text(), 'Published HTML does not match this release'
           PYCODE
-          curl --fail --silent --show-error --retry 3 --retry-delay 5 "${PAGE_URL}js/app.js?v=20261206-recovery1" -o /tmp/published-app.js
+          curl --fail --silent --show-error --retry 3 --retry-delay 5 "${PAGE_URL}js/app.js?v=20261206-drive-route1" -o /tmp/published-app.js
           python3 - <<'PYCODE'
           from pathlib import Path
           assert './player.js?v=20261206-recovery1' in Path('/tmp/published-app.js').read_text(), 'Player recovery import is stale'
+          assert './drive-review.js?v=20261206-drive-route1' in Path('/tmp/published-app.js').read_text(), 'Drive playback route is missing'
           assert 'const enhancedReview = true;' in Path('/tmp/published-app.js').read_text(), 'New default review UI is missing'
           PYCODE
           curl --fail --silent --show-error --retry 3 --retry-delay 5 "${PAGE_URL}js/review-catalog.js?v=20261029-latest1" -o /tmp/published-catalog.js
