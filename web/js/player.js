@@ -9,6 +9,8 @@ import { formatTime, formatTimecode, formatCode } from './time.js?v=20261027-rel
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
 const MAX_BLOB_BYTES = 160 * 1024 * 1024;
+const STARTUP_TIMEOUT_MS = 6500;
+const BLOB_TIMEOUT_MS = 18000;
 
 // iPhone/iPad (iPadOS se presenta como Mac con touch). Safari iOS no carga
 // metadata hasta que el usuario toca play, y no soporta fullscreen en un <div>.
@@ -30,7 +32,11 @@ export function createPlayer({ enhanced = false } = {}) {
     retryButton = document.createElement('button');
     retryButton.type = 'button'; retryButton.className = 'btn btn-send video-retry';
     retryButton.textContent = 'Reintentar'; retryButton.hidden = true;
-    retryButton.addEventListener('click', () => setSource(currentSource, true));
+    retryButton.addEventListener('click', () => {
+      if (!currentSource) return;
+      setSource(currentSource, true);
+      playNow();
+    });
     fallback.appendChild(retryButton);
     playbackStatus = document.createElement('span'); playbackStatus.className = 'playback-status';
     playbackStatus.setAttribute('role', 'status');
@@ -123,7 +129,7 @@ export function createPlayer({ enhanced = false } = {}) {
   /* ---------- play / pause ---------- */
   function togglePlay() {
     if (video.paused) playNow();
-    else video.pause();
+    else pauseNow();
   }
   function syncPlayLabel() {
     btnPlay.textContent = video.paused ? 'PLAY' : 'PAUSE';
@@ -174,60 +180,136 @@ export function createPlayer({ enhanced = false } = {}) {
     if (Number.isFinite(t)) video.currentTime = clamp(t, 0, video.duration || 0);
   }
   function pauseNow() {
+    playRequested = false;
     video.pause();
+    if (startup?.stage === 'fetch') startupFailed(startup);
   }
   function playNow() {
+    playRequested = true;
+    if (IS_IOS && startup && !startup.exhausted && startup.timer === null && video.readyState < 2) {
+      armStartup(startup);
+    }
+    requestPlayback();
+  }
+  function requestPlayback() {
+    const attempt = startup;
     video.play().catch((error) => {
-      if (!enhanced || error.name === 'AbortError') return;
+      if (!enhanced || startup !== attempt || !playRequested || error.name === 'AbortError') return;
       if (error.name === 'NotAllowedError') {
+        playRequested = false;
         paintPlayback('Toca Reproducir para iniciar');
-      } else showFallback('LECTURA INTERRUMPIDA', 'No pudimos reproducir el video. Comprueba tu conexión y reintenta.', true);
+        syncPlayLabel();
+      } else if (!attempt || video.readyState >= 2) {
+        playbackFailed('No pudimos reproducir el video. Reintenta o usa Descargar video.');
+      }
+      // Durante el arranque, el evento error o el temporizador se encarga de recuperar.
     });
   }
   function getTime() {
     return video.currentTime;
   }
   let currentSource = '';
-  let metaTimer = null;
-  let sourceController = null;
+  let startup = null;
+  let playRequested = false;
   let blobUrl = null;
 
-  async function blobFallback(url) {
-    const controller = sourceController;
-    try {
-      const head = await fetch(url, { headers: { range: 'bytes=0-0' }, signal: controller.signal });
-      if (!head.ok) return;
-      const len = parseInt((head.headers.get('content-range') || '').split('/')[1] || '0', 10);
-      await head.body?.cancel();
-      if (!(len > 0) || len > MAX_BLOB_BYTES) return;
-      const response = await fetch(url, { signal: controller.signal });
-      if (!response.ok) return;
-      const blob = await response.blob();
-      if (controller.signal.aborted || currentSource !== url) return;
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
-      blobUrl = URL.createObjectURL(blob);
-      video.src = blobUrl;
-      video.load();
-    } catch {
-      /* mantiene el src actual */
-    }
+  function cancelStartup(attempt) {
+    if (!attempt) return;
+    clearTimeout(attempt.timer);
+    attempt.timer = null;
+    attempt.controller?.abort();
+    attempt.controller = null;
   }
 
-  function watchForMetadata(url) {
-    clearTimeout(metaTimer);
-    // en iOS readyState sigue en 0 hasta el primer play: el timeout dispararía
-    // siempre y bajaría el video entero a memoria (blob), que Safari no reproduce bien.
-    if (IS_IOS) return;
-    metaTimer = setTimeout(() => {
-      if (video.readyState < 1) blobFallback(url);
-    }, 6000);
+  function playbackFailed(message) {
+    paintPlayback('No se pudo reproducir');
+    showFallback('VIDEO NO DISPONIBLE', message, true);
+  }
+
+  function startupFailed(attempt) {
+    if (startup !== attempt || attempt.exhausted) return;
+    cancelStartup(attempt);
+    attempt.exhausted = true;
+    playRequested = false;
+    video.pause();
+    playbackFailed('La carga del video se interrumpió. Pulsa Reintentar o usa Descargar video.');
+  }
+
+  function armStartup(attempt, timeout = STARTUP_TIMEOUT_MS) {
+    clearTimeout(attempt.timer);
+    attempt.timer = setTimeout(() => {
+      attempt.timer = null;
+      recoverStartup(attempt);
+    }, timeout);
+  }
+
+  function loadAttempt(attempt, url) {
+    hideFallback();
+    video.src = url;
+    video.load();
+    if (!IS_IOS || playRequested) armStartup(attempt);
+    if (playRequested) requestPlayback();
+  }
+
+  function recoverStartup(attempt) {
+    if (!attempt || startup !== attempt || attempt.exhausted || video.readyState >= 2) return;
+    if (IS_IOS || attempt.stage === 'blob') {
+      startupFailed(attempt);
+      return;
+    }
+    if (attempt.stage === 'initial') {
+      attempt.stage = 'retry';
+      paintPlayback('Reconectando al video…');
+      // No modificar la URL: puede estar firmada. load() reinicia la lectura nativa.
+      loadAttempt(attempt, attempt.url);
+      return;
+    }
+    if (attempt.stage === 'fetch') return;
+    if (!playRequested || !/^https?:\/\//i.test(attempt.url)) {
+      startupFailed(attempt);
+      return;
+    }
+    attempt.stage = 'fetch';
+    paintPlayback('Recuperando el video…');
+    clearTimeout(attempt.timer);
+    attempt.timer = setTimeout(() => startupFailed(attempt), BLOB_TIMEOUT_MS);
+    void tryBlob(attempt);
+  }
+
+  async function tryBlob(attempt) {
+    const controller = new AbortController();
+    attempt.controller = controller;
+    try {
+      const signal = controller.signal;
+      const probe = await fetch(attempt.url, { headers: { Range: 'bytes=0-0' }, signal, cache: 'no-store' });
+      const size = Number(/^bytes 0-0\/(\d+)$/i.exec(probe.headers.get('content-range') || '')?.[1]);
+      await probe.body?.cancel();
+      if (probe.status !== 206 || !(size > 0 && size <= MAX_BLOB_BYTES) || !playRequested) throw Error('range');
+      const response = await fetch(attempt.url, { signal, cache: 'no-store' });
+      const length = Number(response.headers.get('content-length'));
+      const type = (response.headers.get('content-type') || '').split(';')[0].toLowerCase();
+      if (response.status !== 200 || length !== size || !['video/mp4', 'application/octet-stream'].includes(type)) {
+        await response.body?.cancel();
+        throw Error('invalid video response');
+      }
+      const blob = await response.blob();
+      if (blob.size !== size) throw Error('incomplete video');
+      if (controller.signal.aborted || startup !== attempt || video.readyState >= 2) return;
+      if (!playRequested) { startupFailed(attempt); return; }
+      cancelStartup(attempt);
+      blobUrl = URL.createObjectURL(blob);
+      attempt.stage = 'blob';
+      loadAttempt(attempt, blobUrl);
+    } catch {
+      if (!controller.signal.aborted && startup === attempt && video.readyState < 2) startupFailed(attempt);
+    }
   }
 
   function setSource(url, force = false) {
     if (!force && url && url === currentSource) return;
-    clearTimeout(metaTimer);
-    sourceController?.abort();
-    sourceController = new AbortController();
+    cancelStartup(startup);
+    startup = null;
+    playRequested = false;
     video.pause();
     dragging = false; seekPreview = null;
     if (seekInput) { seekInput.disabled = true; seekInput.value = '0'; }
@@ -248,9 +330,13 @@ export function createPlayer({ enhanced = false } = {}) {
       return;
     }
     paintPlayback('Cargando · toca Reproducir');
-    video.src = url;
-    video.load();
-    watchForMetadata(url);
+    if (enhanced) {
+      startup = { url, stage: 'initial', timer: null, controller: null, exhausted: false };
+      loadAttempt(startup, url);
+    } else {
+      video.src = url;
+      video.load();
+    }
   }
 
   /* ---------- seek ---------- */
@@ -415,15 +501,29 @@ export function createPlayer({ enhanced = false } = {}) {
   video.addEventListener('timeupdate', () => { renderTime(); renderProgress(); });
   video.addEventListener('durationchange', () => { renderTime(); renderProgress(); buildScale(); renderMarkers(markers); });
   video.addEventListener('progress', renderBuffer);
-  video.addEventListener('loadedmetadata', () => { hideFallback(); clearTimeout(metaTimer); renderProgress(); });
-  video.addEventListener('canplay', () => { hideFallback(); paintPlayback(video.paused ? 'Listo para revisar' : 'Reproduciendo'); });
+  video.addEventListener('loadedmetadata', renderProgress);
+  function startupReady() {
+    if (video.readyState < 2) return;
+    cancelStartup(startup);
+    startup = null;
+    hideFallback();
+    paintPlayback(video.paused ? 'Listo para revisar' : 'Reproduciendo');
+  }
+  video.addEventListener('loadeddata', startupReady);
+  video.addEventListener('canplay', startupReady);
   video.addEventListener('playing', () => paintPlayback('Reproduciendo'));
-  video.addEventListener('pause', () => paintPlayback('En pausa'));
-  video.addEventListener('waiting', () => paintPlayback('Cargando video…'));
-  video.addEventListener('stalled', () => paintPlayback('Esperando conexión…'));
+  video.addEventListener('pause', () => { if (!startup) paintPlayback('En pausa'); });
+  video.addEventListener('waiting', () => { if (!startup) paintPlayback('Cargando video…'); });
+  video.addEventListener('stalled', () => { if (!startup) paintPlayback('Esperando conexión…'); });
   video.addEventListener('ended', () => paintPlayback('Fin del video'));
   video.addEventListener('error', () => {
     if (enhanced) {
+      if (startup) {
+        // Dejar que el siguiente turno procese el error y evitar recargar desde el
+        // propio evento. En iOS no forzar load() fuera del gesto del usuario.
+        if (!startup.exhausted && startup.stage !== 'fetch') armStartup(startup, 250);
+        return;
+      }
       paintPlayback('Video no disponible');
       const codec = video.error?.code === 3 || video.error?.code === 4;
       showFallback(codec ? 'VIDEO NO DISPONIBLE' : 'CONEXIÓN INTERRUMPIDA',

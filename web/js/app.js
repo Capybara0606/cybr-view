@@ -4,7 +4,7 @@
  * El cliente NO necesita cuenta; accede por un review token. El editor usa Firebase Auth.
  */
 import { initMobileProposal } from './mobile-proposal.js?v=20261027-release1';
-import { createPlayer } from './player.js?v=20261027-release1';
+import { createPlayer } from './player.js?v=20261206-recovery1';
 import { createSession } from './session.js?v=20261029-versions1';
 import { createReviewComments } from './review-comments.js?v=20261029-versions1';
 import { CONFIG } from './config.js?v=20261027-release1';
