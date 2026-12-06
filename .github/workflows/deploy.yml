@@ -44,10 +44,13 @@ jobs:
           # El estatico vive en web/ (suponiendo que cybr-view/ es la raiz del repo).
           # Si el repo contiene cybr-view/ como subcarpeta, usa 'cybr-view/web'.
           path: web
+          name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Verify published frontend
         env:
