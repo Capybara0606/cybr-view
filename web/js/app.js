@@ -1,11 +1,11 @@
-import { driveReviewUrl } from './drive-review.js?v=20261206-drive-route1';
+import { driveMediaUrl, driveReviewUrl } from './drive-review.js?v=20261206-native-drive1';
 /**
  * CYBR VIEW — bootstrap / enrutado (FASE 6 — acceso y seguridad).
  * Rutas (hash): #/login · #/dashboard (solo editor autenticado) · #/review/:token (cliente).
  * El cliente NO necesita cuenta; accede por un review token. El editor usa Firebase Auth.
  */
 import { initMobileProposal } from './mobile-proposal.js?v=20261027-release1';
-import { createPlayer } from './player.js?v=20261206-recovery1';
+import { createPlayer } from './player.js?v=20261206-native-drive1';
 import { createSession } from './session.js?v=20261029-versions1';
 import { createReviewComments } from './review-comments.js?v=20261206-drive-route1';
 import { CONFIG } from './config.js?v=20261027-release1';
@@ -84,7 +84,11 @@ function applyMeta(project, version) {
   setText('#project-value', project?.name || '—');
   setText('#version-value', version?.name || '—');
   setText('#status-value', version?.status || '—');
-  player.setSource(normalizeVideoUrl(version?.videoUrl));
+  const proxyVideo = normalizeVideoUrl(version?.videoUrl);
+  const nativeVideo = CONFIG.env === 'prod'
+    ? driveMediaUrl(version?.videoUrl, new URL(VIDEO_PROXY_BASE).origin, CONFIG.firebase?.apiKey)
+    : '';
+  player.setSource(nativeVideo || proxyVideo, false, nativeVideo ? proxyVideo : '');
 
   // barra de aprobación (cliente): solo si la review está SENT_FOR_REVIEW
   const bar = $('approve-bar');

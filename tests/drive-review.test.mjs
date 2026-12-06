@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { driveReviewUrl, parseReviewTime } from '../web/js/drive-review.js';
+import { driveMediaUrl, driveReviewUrl, parseReviewTime } from '../web/js/drive-review.js';
 
 const proxy = 'https://review-proxy.example';
 const drive = 'https://drive.google.com';
@@ -31,3 +31,14 @@ test('manual review time accepts the displayed Drive clock without inventing a t
   for (const raw of ['', '2', '2:88', '1:60:03', '-02:00', '2:05 nonsense']) assert.equal(parseReviewTime(raw), null);
 });
 
+
+test('native media uses existing browser key and does not rewrite unrelated video URLs', () => {
+  const native = new URL(driveMediaUrl(direct, proxy, 'test-key'));
+  assert.equal(native.origin, 'https://www.googleapis.com');
+  assert.equal(native.pathname, '/drive/v3/files/' + file);
+  assert.equal(native.searchParams.get('key'), 'test-key');
+  assert.equal(native.searchParams.get('alt'), 'media');
+  assert.equal(driveMediaUrl(direct, proxy, ''), '');
+  assert.equal(driveMediaUrl(direct + '?resourcekey=0-allow_key', proxy, 'test-key'), '');
+  assert.equal(driveMediaUrl(proxy + '/cybr_123456789abcdef', proxy, 'test-key'), '');
+});

@@ -34,7 +34,7 @@ export function createPlayer({ enhanced = false } = {}) {
     retryButton.textContent = 'Reintentar'; retryButton.hidden = true;
     retryButton.addEventListener('click', () => {
       if (!currentSource) return;
-      setSource(currentSource, true);
+      setSource(currentSource, true, currentBackup);
       playNow();
     });
     fallback.appendChild(retryButton);
@@ -209,6 +209,7 @@ export function createPlayer({ enhanced = false } = {}) {
     return video.currentTime;
   }
   let currentSource = '';
+  let currentBackup = '';
   let startup = null;
   let playRequested = false;
   let blobUrl = null;
@@ -253,6 +254,13 @@ export function createPlayer({ enhanced = false } = {}) {
 
   function recoverStartup(attempt) {
     if (!attempt || startup !== attempt || attempt.exhausted || video.readyState >= 2) return;
+    if (attempt.stage === 'initial' && attempt.backup && (!IS_IOS || playRequested)) {
+      attempt.stage = 'retry';
+      attempt.url = attempt.backup;
+      paintPlayback('Cambiando de servidor de video…');
+      loadAttempt(attempt, attempt.backup);
+      return;
+    }
     if (IS_IOS || attempt.stage === 'blob') {
       startupFailed(attempt);
       return;
@@ -305,8 +313,8 @@ export function createPlayer({ enhanced = false } = {}) {
     }
   }
 
-  function setSource(url, force = false) {
-    if (!force && url && url === currentSource) return;
+  function setSource(url, force = false, backup = '') {
+    if (!force && url && url === currentSource && backup === currentBackup) return;
     cancelStartup(startup);
     startup = null;
     playRequested = false;
@@ -317,6 +325,7 @@ export function createPlayer({ enhanced = false } = {}) {
     if (blobUrl) URL.revokeObjectURL(blobUrl);
     blobUrl = null;
     currentSource = url || '';
+    currentBackup = backup && backup !== url ? backup : '';
     hideFallback();
     scrubProgress.style.width = '0%';
     scrubBuffer.style.width = '0%';
@@ -331,7 +340,7 @@ export function createPlayer({ enhanced = false } = {}) {
     }
     paintPlayback('Cargando · toca Reproducir');
     if (enhanced) {
-      startup = { url, stage: 'initial', timer: null, controller: null, exhausted: false };
+      startup = { url, backup: currentBackup, stage: 'initial', timer: null, controller: null, exhausted: false };
       loadAttempt(startup, url);
     } else {
       video.src = url;

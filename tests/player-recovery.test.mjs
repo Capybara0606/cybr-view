@@ -182,3 +182,28 @@ test('an initial network error starts the bounded retry without waiting for two 
   advance(250);
   assert.deepEqual(video.loads, [url, url]);
 });
+
+test('a failed native Drive source changes host while keeping the review player', () => {
+  const { player, video, advance, get } = playerHarness();
+  const backup = 'https://proxy.example/video.mp4';
+  player.setSource(url, false, backup);
+  player.play();
+  advance(6500);
+  assert.deepEqual(video.loads, [url, backup]);
+  assert.deepEqual(video.plays, [url, backup]);
+  video.readyState = 2;
+  video.fire('canplay');
+  advance(60_000);
+  assert.equal(get('fallback').hidden, true);
+});
+
+test('iOS only switches to the backup after the user starts playback', () => {
+  const { player, video, advance } = playerHarness({ ios: true });
+  const backup = 'https://proxy.example/video.mp4';
+  player.setSource(url, false, backup);
+  advance(60_000);
+  assert.deepEqual(video.loads, [url]);
+  player.play();
+  advance(6500);
+  assert.deepEqual(video.loads, [url, backup]);
+});
