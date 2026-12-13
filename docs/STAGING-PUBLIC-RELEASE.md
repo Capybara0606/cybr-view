@@ -10,3 +10,6 @@
 - Los archivos de pruebas proceden de fixtures sintéticos. Límite de la interfaz: 256 KiB por archivo y 1 MiB total por versión. No validado para medios reales de cliente, archivos privados de Drive o iPhone/Safari físico. No sustituye el piloto con Drive nativo.
 
 No se modificó la rama main o el CYBR VIEW productivo. No se añadieron planes pagados.
+
+### Revocación en una sesión activa
+En el enlace público, un revisor autorizado recibió HTTP 206 de una versión de Long. Se quitó únicamente su permiso de esa versión en Firebase; el rango siguiente devolvió 403 para esa misma sesión, mientras Dirección recibió 206. Se restauró el permiso del revisor de prueba después de la comprobación. Esto prueba revocación CYBR de nuevas lecturas, no revocación de Drive ni eliminación de bytes ya descargados.
